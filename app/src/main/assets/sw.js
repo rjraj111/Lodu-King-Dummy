@@ -3,7 +3,7 @@
  * Offline-First with Network-First fallback & background cache updating.
  */
 
-const CACHE_NAME = 'ludo-king-pwa-v1';
+const CACHE_NAME = 'ludo-king-pwa-v2';
 
 const PRECACHE_ASSETS = [
   './',

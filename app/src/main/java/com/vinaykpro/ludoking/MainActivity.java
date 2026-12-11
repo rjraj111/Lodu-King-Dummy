@@ -182,6 +182,58 @@ public class MainActivity extends AppCompatActivity {
 
     ImageView gameStartImageView;
 
+    private String getTeammateColor(String color) {
+        if (color == null) return null;
+        switch (color.toLowerCase()) {
+            case "red": return "yellow";
+            case "yellow": return "red";
+            case "blue": return "green";
+            case "green": return "blue";
+            default: return null;
+        }
+    }
+
+    private boolean isPlayerFinished(String color) {
+        if (color == null) return false;
+        List<Piece> list = getPiecesByColor(color);
+        if (list == null || list.isEmpty()) return false;
+        int finishedCount = 0;
+        for (Piece p : list) {
+            if (p.hasCompletedItsPurpose) {
+                finishedCount++;
+            }
+        }
+        int pantaValue = (gametype == 3) ? 1 : 4;
+        return finishedCount >= pantaValue;
+    }
+
+    private String getControllableColor(String turnColor) {
+        if (gametype == 2 && isPlayerFinished(turnColor)) {
+            String mate = getTeammateColor(turnColor);
+            if (mate != null && !isPlayerFinished(mate)) {
+                return mate;
+            }
+        }
+        return turnColor;
+    }
+
+    private boolean isFavoredPlayer(String playerColor, String favored) {
+        if (favored == null || playerColor == null) return false;
+        if (favored.equalsIgnoreCase(playerColor)) return true;
+        if (gametype == 2) {
+            String mate = getTeammateColor(favored);
+            if (mate != null && mate.equalsIgnoreCase(playerColor)) return true;
+        }
+        return false;
+    }
+
+    private float getNormalElevation(int block) {
+        if (block < 0) return 0f;
+        if (block >= 24 && block <= 51) return 51 - block;
+        if (block >= 64 && block <= 69) return 70 - block;
+        return block;
+    }
+
     class Piece
     {
         // managed by constructor
@@ -235,7 +287,8 @@ public class MainActivity extends AppCompatActivity {
             this.endPosition = startPosition!=0?startPosition-2:50;
             if(!isBotPiece) {
                 this.piece.setOnClickListener(view -> {
-                    if (isAlive && isClickable && currentPlayerColor.equals(colour)) {
+                    String activeColor = getControllableColor(currentPlayerColor);
+                    if (isAlive && isClickable && activeColor.equals(colour)) {
                         diceValue = currentPlayerDice;
                         currentPlayerDice = -1;
                         for (Piece p : getPiecesByColor(colour)) {
@@ -244,12 +297,45 @@ public class MainActivity extends AppCompatActivity {
                         checkAdjustments(currBlock);
                         move(diceValue);
                         //Toast.makeText(MainActivity.this, x+"", Toast.LENGTH_SHORT).show();
-                    } else if (!isAlive && currentPlayerColor.equals(colour) && currentPlayerDice == 6) {
+                    } else if (!isAlive && activeColor.equals(colour) && currentPlayerDice == 6) {
                         currentPlayerDice = -1;
                         for (Piece p : getPiecesByColor(colour)) {
                             p.inactiveState();
                         }
                         makeAlive();
+                    } else if (currBlock != -1 && activeColor != null && !activeColor.equals(colour)) {
+                        // Stacked-token touch fallback: if user taps an overlapping opponent/teammate piece
+                        // on a stop/shared tile, forward the tap to the active player's movable piece on this tile.
+                        for (Piece p : getPiecesByColor(activeColor)) {
+                            if (p.isAlive && p.isClickable && p.currBlock == currBlock) {
+                                p.diceValue = currentPlayerDice;
+                                currentPlayerDice = -1;
+                                for (Piece ap : getPiecesByColor(activeColor)) {
+                                    ap.inactiveState();
+                                }
+                                checkAdjustments(p.currBlock);
+                                p.move(p.diceValue);
+                                break;
+                            }
+                        }
+                    }
+                });
+            } else {
+                this.piece.setOnClickListener(view -> {
+                    String activeColor = getControllableColor(currentPlayerColor);
+                    if (currBlock != -1 && activeColor != null && !activeColor.equals(colour)) {
+                        for (Piece p : getPiecesByColor(activeColor)) {
+                            if (p.isAlive && p.isClickable && p.currBlock == currBlock) {
+                                p.diceValue = currentPlayerDice;
+                                currentPlayerDice = -1;
+                                for (Piece ap : getPiecesByColor(activeColor)) {
+                                    ap.inactiveState();
+                                }
+                                checkAdjustments(p.currBlock);
+                                p.move(p.diceValue);
+                                break;
+                            }
+                        }
                     }
                 });
             }
@@ -283,7 +369,8 @@ public class MainActivity extends AppCompatActivity {
         }
 
         void onClickForBot() {
-            if (isAlive && isClickable && currentPlayerColor.equals(colour)) {
+            String activeColor = getControllableColor(currentPlayerColor);
+            if (isAlive && isClickable && activeColor.equals(colour)) {
                 diceValue = currentPlayerDice;
                 currentPlayerDice = -1;
                 for (Piece p : getPiecesByColor(colour)) {
@@ -292,7 +379,7 @@ public class MainActivity extends AppCompatActivity {
                 checkAdjustments(currBlock);
                 move(diceValue);
                 //Toast.makeText(MainActivity.this, x+"", Toast.LENGTH_SHORT).show();
-            } else if (!isAlive && currentPlayerColor.equals(colour) && currentPlayerDice == 6) {
+            } else if (!isAlive && activeColor.equals(colour) && currentPlayerDice == 6) {
                 currentPlayerDice = -1;
                 for (Piece p : getPiecesByColor(colour)) {
                     p.inactiveState();
@@ -374,6 +461,8 @@ public class MainActivity extends AppCompatActivity {
         void activeState()
         {
             isClickable = true;
+            piece.setElevation(500f);
+            piece.bringToFront();
             rotateAnimator.start();
             readyToPick.setVisibility(View.VISIBLE);
             if(piece.getScaleX()<1.0f) {
@@ -390,6 +479,7 @@ public class MainActivity extends AppCompatActivity {
             isClickable = false;
             rotateAnimator.cancel();
             readyToPick.setVisibility(View.INVISIBLE);
+            piece.setElevation(getNormalElevation(currBlock));
             if(currBlock!=-1) {
                 checkAdjustments(currBlock);
             }
@@ -514,134 +604,131 @@ public class MainActivity extends AppCompatActivity {
                             if(gametype==3) { pantaValue = 1; }
 
                             if(temp>=pantaValue) { //4
-                                isThisPlayerWon = true;
-                                isDeadChanceAvailable = isDiceMovableExtraChance = false;
-                                if(players.size()==2) {
-                                    int x;
-                                    if(currentPlayerIndex==0) { x=players.size()-1; } else { x=currentPlayerIndex-1; }
-                                    if(gametype!=3) {
-                                        globalHandler.postDelayed(new Runnable() {
-                                            @Override
-                                            public void run() {
-                                                checkPantaAdjustments(colour, currBlock);
-                                            }
-                                        }, 50);
-                                    }
-                                    redHomeBlink.clearAnimation();
-                                    redHomeBlink.setVisibility(GONE);
-                                    mainDiceImageView.setVisibility(GONE);
-                                    players.remove(x);
-                                    if(gametype==2) {
-                                        for(Piece p: pieces) { p.piece.setVisibility(GONE); }
-                                        if(colour.equals("red") || colour.equals("yellow")) {
-                                            if(isredyellowreadytowin) {
-                                                setRedYellowTeamAsWinners();
-                                            } else { isredyellowreadytowin = true; }
+                                if(gametype==2) {
+                                    for(Piece p: pieces) { p.piece.setVisibility(GONE); }
+                                    boolean teamFinished = false;
+                                    if(colour.equals("red") || colour.equals("yellow")) {
+                                        if(isredyellowreadytowin || isPlayerFinished(getTeammateColor(colour))) {
+                                            isredyellowreadytowin = true;
+                                            teamFinished = true;
+                                            setRedYellowTeamAsWinners();
                                         } else {
-                                            if(isbluegreenreadytowin) {
-                                                stopEverything();
-                                                setBlueGreenTeamAsWinners();
-                                                ((TextView)findViewById(R.id.team1name1)).setText(player3name);
-                                                ((TextView)findViewById(R.id.team1name2)).setText(player2name);
-                                                ((TextView)findViewById(R.id.team2name1)).setText(player1name);
-                                                ((TextView)findViewById(R.id.team2name2)).setText(player4name);
-                                                showGameOverScreen();
-                                                mainDiceImageView.setVisibility(GONE);
-                                                hintArrow.setVisibility(GONE);
-                                            } else { isbluegreenreadytowin = true; }
+                                            isredyellowreadytowin = true;
                                         }
+                                    } else {
+                                        if(isbluegreenreadytowin || isPlayerFinished(getTeammateColor(colour))) {
+                                            isbluegreenreadytowin = true;
+                                            teamFinished = true;
+                                            stopEverything();
+                                            setBlueGreenTeamAsWinners();
+                                            ((TextView)findViewById(R.id.team1name1)).setText(player3name);
+                                            ((TextView)findViewById(R.id.team1name2)).setText(player2name);
+                                            ((TextView)findViewById(R.id.team2name1)).setText(player1name);
+                                            ((TextView)findViewById(R.id.team2name2)).setText(player4name);
+                                            showGameOverScreen();
+                                            mainDiceImageView.setVisibility(GONE);
+                                            hintArrow.setVisibility(GONE);
+                                        } else {
+                                            isbluegreenreadytowin = true;
+                                        }
+                                    }
+                                    if (teamFinished) {
+                                        isThisPlayerWon = true;
+                                        isDeadChanceAvailable = isDiceMovableExtraChance = false;
+                                        redHomeBlink.clearAnimation();
+                                        redHomeBlink.setVisibility(GONE);
+                                        return;
+                                    }
+                                    // Partner still has pieces left: keep this player in the turn order so they
+                                    // continue rolling and moving their teammate's pieces!
+                                    isThisPlayerWon = false;
+                                } else {
+                                    isThisPlayerWon = true;
+                                    isDeadChanceAvailable = isDiceMovableExtraChance = false;
+                                    if(players.size()==2) {
+                                        int x;
+                                        if(currentPlayerIndex==0) { x=players.size()-1; } else { x=currentPlayerIndex-1; }
+                                        if(gametype!=3) {
+                                            globalHandler.postDelayed(new Runnable() {
+                                                @Override
+                                                public void run() {
+                                                    checkPantaAdjustments(colour, currBlock);
+                                                }
+                                            }, 50);
+                                        }
+                                        redHomeBlink.clearAnimation();
+                                        redHomeBlink.setVisibility(GONE);
+                                        mainDiceImageView.setVisibility(GONE);
+                                        players.remove(x);
+                                        setCurrentPlayerAsWinnerAtCurrentPosition(currentPlayerSelectedIndex, colour, currentPlayerName);
+                                        String name = players.get(0).name,colour = players.get(0).color;
+                                        int loserplayerselectedindex = players.get(0).index;
+
+                                        if(gametype==4) {
+                                            SharedPreferences.Editor editor = sharedPreferences.edit();
+                                            if(loserplayerselectedindex!=0) {
+                                                botwins += 1;
+                                                editor.putInt("botwins",botwins);
+                                            } else {
+                                                botloses += 1;
+                                                editor.putInt("botloses",botloses);
+                                            }
+                                            ((TextView)findViewById(R.id.userwins)).setText((botwins+""));
+                                            ((TextView)findViewById(R.id.userloses)).setText((botloses+""));
+
+                                            editor.apply();
+                                        }
+
+                                        hideThisPlayerDiceBg(loserplayerselectedindex);
+                                        if(nop==2) {
+                                            wlistcrown2.setVisibility(View.INVISIBLE);
+                                            wlistname2.setText(name);
+                                            wlistpiece2.setImageDrawable(getPieceDrawableByColor(colour));
+                                            winnerlistp3layout.setVisibility(GONE);
+                                            winnerlistp4layout.setVisibility(GONE);
+                                        } else if(nop==3) {
+                                            //makeThisPlayerLoserBasedOnSelectedIndexNOP3(colour,loserplayerselectedindex);
+                                            wlistcrown3.setVisibility(View.INVISIBLE);
+                                            wlistname3.setText(getLoserNameBasedOnSelectedIndex(loserplayerselectedindex));
+                                            wlistpiece3.setImageDrawable(getPieceDrawableByColor(colour));
+                                            winnerlistp4layout.setVisibility(GONE);
+                                        } else {
+                                            wlistcrown4.setVisibility(View.INVISIBLE);
+                                            wlistname4.setText(getLoserNameBasedOnSelectedIndex(loserplayerselectedindex));
+                                            wlistpiece4.setImageDrawable(getPieceDrawableByColor(colour));
+                                        }
+                                        showGameOverScreen();
                                         return;
                                     } else {
-                                        setCurrentPlayerAsWinnerAtCurrentPosition(currentPlayerSelectedIndex, colour, currentPlayerName);
-                                    }
-                                    String name = players.get(0).name,colour = players.get(0).color;
-                                    int loserplayerselectedindex = players.get(0).index;
-
-                                    if(gametype==4) {
-                                        SharedPreferences.Editor editor = sharedPreferences.edit();
-                                        if(loserplayerselectedindex!=0) {
-                                            botwins += 1;
-                                            editor.putInt("botwins",botwins);
+                                        int x;
+                                        if (currentPlayerIndex == 0) {
+                                            x = players.size() - 1;
                                         } else {
-                                            botloses += 1;
-                                            editor.putInt("botloses",botloses);
+                                            x = currentPlayerIndex - 1;
                                         }
-                                        ((TextView)findViewById(R.id.userwins)).setText((botwins+""));
-                                        ((TextView)findViewById(R.id.userloses)).setText((botloses+""));
-
-                                        editor.apply();
-                                    }
-
-                                    hideThisPlayerDiceBg(loserplayerselectedindex);
-                                    if(nop==2) {
-                                        wlistcrown2.setVisibility(View.INVISIBLE);
-                                        wlistname2.setText(name);
-                                        wlistpiece2.setImageDrawable(getPieceDrawableByColor(colour));
-                                        winnerlistp3layout.setVisibility(GONE);
-                                        winnerlistp4layout.setVisibility(GONE);
-                                    } else if(nop==3) {
-                                        //makeThisPlayerLoserBasedOnSelectedIndexNOP3(colour,loserplayerselectedindex);
-                                        wlistcrown3.setVisibility(View.INVISIBLE);
-                                        wlistname3.setText(getLoserNameBasedOnSelectedIndex(loserplayerselectedindex));
-                                        wlistpiece3.setImageDrawable(getPieceDrawableByColor(colour));
-                                        winnerlistp4layout.setVisibility(GONE);
-                                    } else {
-                                        wlistcrown4.setVisibility(View.INVISIBLE);
-                                        wlistname4.setText(getLoserNameBasedOnSelectedIndex(loserplayerselectedindex));
-                                        wlistpiece4.setImageDrawable(getPieceDrawableByColor(colour));
-                                    }
-                                    showGameOverScreen();
-                                    return;
-                                } else {
-                                    int x;
-                                    if (currentPlayerIndex == 0) {
-                                        x = players.size() - 1;
-                                    } else {
-                                        x = currentPlayerIndex - 1;
-                                    }
-                                    currentWinnerPlayerIndex = currentPlayerIndex;
-                                    //checkAdjustments(currBlock);
-                                    if(gametype==2) {
-                                        for(Piece p: pieces) { p.piece.setVisibility(GONE); }
-                                        if(colour.equals("red") || colour.equals("yellow")) {
-                                            if(isredyellowreadytowin) {
-                                                setRedYellowTeamAsWinners();
-                                            } else { isredyellowreadytowin = true; }
-                                        } else {
-                                            if(isbluegreenreadytowin) {
-                                                stopEverything();
-                                                setBlueGreenTeamAsWinners();
-                                                ((TextView)findViewById(R.id.team1name1)).setText(player3name);
-                                                ((TextView)findViewById(R.id.team1name2)).setText(player2name);
-                                                ((TextView)findViewById(R.id.team2name1)).setText(player1name);
-                                                ((TextView)findViewById(R.id.team2name2)).setText(player4name);
-                                                showGameOverScreen();
-                                                mainDiceImageView.setVisibility(GONE);
-                                                hintArrow.setVisibility(GONE);
-                                            } else { isbluegreenreadytowin = true; }
-                                        }
-                                    } else {
+                                        currentWinnerPlayerIndex = currentPlayerIndex;
+                                        //checkAdjustments(currBlock);
                                         setCurrentPlayerAsWinnerAtCurrentPosition(currentPlayerSelectedIndex, colour, currentPlayerName);
-                                    }
 
-                                    currentPlayerIndex = x;
-                                    menuremoveplayersbtn.setVisibility(GONE);
-                                    players.remove(currentPlayerIndex);
-                                    if (currentPlayerIndex == players.size()) {
-                                        currentPlayerIndex=0;
+                                        currentPlayerIndex = x;
+                                        menuremoveplayersbtn.setVisibility(GONE);
+                                        players.remove(currentPlayerIndex);
+                                        if (currentPlayerIndex == players.size()) {
+                                            currentPlayerIndex=0;
+                                        }
+                                        //Toast.makeText(MainActivity.this, currentPlayerIndex + "", Toast.LENGTH_SHORT).show();
+                                        switchPlayers();
+                                        if(gametype!=3) {
+                                            globalHandler.postDelayed(new Runnable() {
+                                                @Override
+                                                public void run() {
+                                                    checkPantaAdjustments(colour,currBlock);
+                                                }
+                                            }, 50);
+                                        }
+                                        d.isDiceClickable = true;
+                                        return;
                                     }
-                                    //Toast.makeText(MainActivity.this, currentPlayerIndex + "", Toast.LENGTH_SHORT).show();
-                                    switchPlayers();
-                                    if(gametype!=3) {
-                                        globalHandler.postDelayed(new Runnable() {
-                                            @Override
-                                            public void run() {
-                                                checkPantaAdjustments(colour,currBlock);
-                                            }
-                                        }, 50);
-                                    }
-                                    d.isDiceClickable = true;
-                                    return;
                                 }
                             }
                         }
@@ -678,14 +765,20 @@ public class MainActivity extends AppCompatActivity {
 
 
         public boolean check(int diceValue) {
+            if (hasCompletedItsPurpose) {
+                inactiveState();
+                return false;
+            }
             if(diceValue == 6)
             {
                 if(!isAlive || (numberOfSteps+diceValue)<57)
                 {
                     activeState();
                     return true;
-                } return false;
-            } else if(isAlive && (numberOfSteps+diceValue)<57 && !hasCompletedItsPurpose && !isThisPlayerWon) {
+                }
+                inactiveState();
+                return false;
+            } else if(isAlive && (numberOfSteps+diceValue)<57) {
                 activeState();
                 return true;
             } else {
@@ -1263,13 +1356,29 @@ public class MainActivity extends AppCompatActivity {
             diceAnimationDrawable.setOneShot(true);
             diceAnimationDrawable.start();
             diceHandler.postDelayed(() -> {
+                String activePieceColor = getControllableColor(currentPlayerColor);
+                List<Piece> pieces = getPiecesByColor(activePieceColor);
+
                 int ch = (int) Math.ceil(Math.random()*6);
                 if (sharedPreferences == null) {
                     sharedPreferences = getSharedPreferences("LudoModUser", MODE_PRIVATE);
                 }
                 String favored = sharedPreferences != null ? sharedPreferences.getString("ludo_favored_player", null) : null;
-                if (favored != null && favored.equalsIgnoreCase(currentPlayerColor)) {
-                    if (Math.random() < 0.65) {
+                if (isFavoredPlayer(currentPlayerColor, favored)) {
+                    // Check if any controllable piece can reach home directly with an exact roll (1..6)
+                    int exactHomeRoll = -1;
+                    for (Piece p : pieces) {
+                        if (p.isAlive && !p.hasCompletedItsPurpose) {
+                            int needed = 56 - p.numberOfSteps;
+                            if (needed >= 1 && needed <= 6) {
+                                exactHomeRoll = needed;
+                                break;
+                            }
+                        }
+                    }
+                    if (exactHomeRoll != -1 && Math.random() < 0.70) {
+                        ch = exactHomeRoll;
+                    } else if (Math.random() < 0.65) {
                         ch = 6;
                     } else {
                         int[] highRolls = {4, 5, 6, 6, 5};
@@ -1305,53 +1414,66 @@ public class MainActivity extends AppCompatActivity {
 
                 currentPlayerDice = ch;
 
-                List<Piece> pieces = getPiecesByColor(currentPlayerColor);
                 int x;
                 if(currentPlayerIndex==0) { x=players.size()-1; } else { x=currentPlayerIndex-1; }
                 Player currentPlayer = players.get(x);
                 //Toast.makeText(MainActivity.this, currentPlayer.color+"", Toast.LENGTH_SHORT).show();
 
                  int chances = 0;
-                 int autoMoveBlock = -1;
+                 autoMove = null;
 
                  List<Piece> movablePieces = new ArrayList<>();
+                 List<Piece> validPieces = new ArrayList<>();
 
                 for(Piece p : pieces)
                 {
                     if(p.check(ch))
                     {
-                        if(chances==0) {
-                            autoMoveBlock = p.currBlock;
-                            autoMove = p;
-                        }
-                        else if(autoMoveBlock!=-1 && autoMoveBlock==p.currBlock) {
-
-                        }
-                        else {
-                            autoMove = null;
-                        }
+                        validPieces.add(p);
                         if(currentPlayer.isBot) { movablePieces.add(p); }
                         ++chances;
+                    }
+                }
+
+                // Always auto-move when only 1 piece can move (e.g. 3 pieces finished or no other choice,
+                // even on rolling a 6), or when all valid pieces are on the exact same tile / all in base.
+                if (validPieces.size() == 1) {
+                    autoMove = validPieces.get(0);
+                } else if (validPieces.size() > 1) {
+                    Piece first = validPieces.get(0);
+                    boolean allSameTile = first.isAlive && first.currBlock != -1;
+                    boolean allInBase = !first.isAlive;
+                    for (int idx = 1; idx < validPieces.size(); idx++) {
+                        Piece vp = validPieces.get(idx);
+                        if (!(vp.isAlive && vp.currBlock == first.currBlock)) {
+                            allSameTile = false;
+                        }
+                        if (vp.isAlive) {
+                            allInBase = false;
+                        }
+                    }
+                    if (allSameTile || allInBase) {
+                        autoMove = first;
                     }
                 }
 
                 currentPlayer.chances = chances;
 
                 if(autoMove!=null) {
-
-                    if(autoMove.isAlive && autoMove.isClickable) {
-                        autoMove.diceValue = currentPlayerDice;
+                    Piece targetAuto = autoMove;
+                    autoMove = null;
+                    if(targetAuto.isAlive && targetAuto.isClickable) {
+                        targetAuto.diceValue = currentPlayerDice;
                         currentPlayerDice = -1;
                         for(Piece p : pieces) { p.inactiveState(); }
-                        checkAdjustments(autoMove.currBlock);
-                        autoMove.move(ch);
-                        autoMove=null;
+                        checkAdjustments(targetAuto.currBlock);
+                        targetAuto.move(ch);
                         //Toast.makeText(MainActivity.this, x+"", Toast.LENGTH_SHORT).show();
                     }
-                    else if(!autoMove.isAlive && currentPlayerDice==6) {
+                    else if(!targetAuto.isAlive && currentPlayerDice==6) {
                         currentPlayerDice = -1;
                         for(Piece p : pieces) { p.inactiveState(); }
-                        autoMove.makeAlive();
+                        targetAuto.makeAlive();
                     }
                 } else if(currentPlayer.isBot && chances>0) {
                     Piece bestMovablePiece = movablePieces.get(0);

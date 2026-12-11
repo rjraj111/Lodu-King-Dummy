@@ -2276,6 +2276,12 @@ public class HomeActivity extends AppCompatActivity implements View.OnClickListe
         if (compl2rt != null) compl2rt.setOnLongClickListener(redRig);
         if (compl2gt != null) compl2gt.setOnLongClickListener(greenRig);
         if (compl2yt != null) compl2yt.setOnLongClickListener(yellowRig);
+
+        // Team-Up pieces (Team 1: Blue & Green, Team 2: Red & Yellow)
+        if (t2t1p1 != null) t2t1p1.setOnLongClickListener(blueRig);
+        if (t2t1p2 != null) t2t1p2.setOnLongClickListener(greenRig);
+        if (t2t2p1 != null) t2t2p1.setOnLongClickListener(redRig);
+        if (t2t2p2 != null) t2t2p2.setOnLongClickListener(yellowRig);
     }
 
     private void setRiggedFavoredPlayer(String color) {
